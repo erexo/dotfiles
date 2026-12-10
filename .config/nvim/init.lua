@@ -59,7 +59,6 @@ if vim.env.SSH_CONNECTION or vim.env.SSH_TTY then
 end
 
 keymap(nxi, '<C-s>', '<cmd>write<CR>')
-keymap(nxi, '<C-S>', '<cmd>wa<CR>')
 keymap(nxit, '<C-q>', '<cmd>quitall<CR>')
 keymap(nx, '<leader>q', '<cmd>quit<CR>')
 keymap(nx, '<leader>Q', '<cmd>tabclose<CR>')
@@ -162,16 +161,17 @@ require("lazy").setup({
     {
         "neovim/nvim-lspconfig",
         dependencies = {
-            { "williamboman/mason.nvim", opts = {} },
-            "williamboman/mason-lspconfig.nvim",
-            { "j-hui/fidget.nvim", opts = {} }
+            { "mason-org/mason.nvim", opts = {} },
+            "mason-org/mason-lspconfig.nvim",
         },
         config = function()
-            require('mason-lspconfig').setup({
-                ensure_installed = { 'gopls', 'rust_analyzer', 'marksman' }
+            vim.lsp.config('*', {
+                capabilities = require('blink.cmp').get_lsp_capabilities(),
             })
-            local capabilities = require('blink.cmp').get_lsp_capabilities()
-            local servers = { gopls = {}, rust_analyzer = {}, marksman = {} }
+            require('mason-lspconfig').setup({
+                ensure_installed = { 'gopls', 'marksman', 'lua_ls', 'clangd' },
+                automatic_enable = true,
+            })
 
             local on_attach = function(_, bufnr)
                 local lsp_opts = { noremap = true, silent = true, buffer = bufnr }
@@ -190,12 +190,6 @@ require("lazy").setup({
                     on_attach(client, args.buf)
                 end,
             })
-
-            for server, config in pairs(servers) do
-                config.capabilities = capabilities
-                vim.lsp.config(server, config)
-                vim.lsp.enable(server)
-            end
 
             vim.diagnostic.config({
                 signs = {
@@ -311,7 +305,7 @@ require("lazy").setup({
         "nvim-treesitter/nvim-treesitter",
         branch = "main",
         lazy = false,
-        dependencies = { "williamboman/mason.nvim" },
+        dependencies = { "mason-org/mason.nvim" },
         build = ":TSUpdate",
         config = function()
             local treesitter = require("nvim-treesitter")
@@ -322,6 +316,13 @@ require("lazy").setup({
                 'c', 'cpp',
                 'json', 'yaml', 'toml',
                 'markdown', 'markdown_inline'
+            })
+            vim.api.nvim_create_autocmd("FileType", {
+                group = vim.api.nvim_create_augroup("NvimTreesitterHighlight", { clear = true }),
+                callback = function(args)
+                    local lang = vim.treesitter.language.get_lang(vim.bo[args.buf].filetype)
+                    if lang then pcall(vim.treesitter.start, args.buf, lang) end
+                end,
             })
         end,
     },
@@ -371,7 +372,7 @@ require("lazy").setup({
     },
     {
         "chrisgrieser/nvim-various-textobjs",
-        opts = { useDefaultKeymaps = false },
+        opts = { keymaps = { useDefaults = false } },
         keys = {
             { "iW", "<cmd>lua require('various-textobjs').subword('inner')<CR>",    mode = { "o", "x" }, desc = "Inner Subword" },
             { "aW", "<cmd>lua require('various-textobjs').subword('outer')<CR>",    mode = { "o", "x" }, desc = "Outer Subword" },
@@ -379,7 +380,7 @@ require("lazy").setup({
             { "ao", "<cmd>lua require('various-textobjs').anyBracket('outer')<CR>", mode = { "o", "x" }, desc = "Outer Any Bracket" },
             { "iq", "<cmd>lua require('various-textobjs').anyQuote('inner')<CR>",   mode = { "o", "x" }, desc = "Inner Any Quote" },
             { "aq", "<cmd>lua require('various-textobjs').anyQuote('outer')<CR>",   mode = { "o", "x" }, desc = "Outer Any Quote" },
-            { "l",  "<cmd>lua require('various-textobjs').url()<CR>",               mode = { "o", "x" }, desc = "URL" },
+            { "iu", "<cmd>lua require('various-textobjs').url()<CR>",               mode = { "o", "x" }, desc = "URL" },
         },
     },
     {
@@ -387,7 +388,6 @@ require("lazy").setup({
         dependencies = {
             'xzbdmw/colorful-menu.nvim',
             'rafamadriz/friendly-snippets',
-            'milanglacier/minuet-ai.nvim',
             'bydlw98/blink-cmp-env',
             'barrettruth/blink-cmp-tmux',
             'moyiz/blink-emoji.nvim',
@@ -462,51 +462,9 @@ require("lazy").setup({
             },
             sections = {
                 lualine_x = { "encoding", "filetype" },
-                lualine_y = { "progress" },
-                lualine_z = { "location", function() return require("opencode").statusline() end }
+                lualine_y = { "progress" }
             }
         }
-    },
-    {
-        "nickjvandyke/opencode.nvim",
-        version = "*",
-        config = function()
-            local opencode_opts = {
-                prompts = {
-                    ask = { prompt = "@this ", ask = true, submit = true },
-                    diff = vim.NIL,
-                    document = vim.NIL,
-                    comment = {
-                        prompt = [[Generate and insert a single-line comment for @this to be placed above the code.
-                    - If it's a struct or function declaration: start with the name.
-                    - If it's code inside a function: start with lowercase.
-                    - Constraint: Do not include a period at the end.
-                    - Output ONLY the comment text.
-                    ]],
-                        submit = true
-                    },
-                }
-            }
-            -- vim.g variables strip vim.NIL, so we must set it after load using the plugin's module
-            vim.g.opencode_opts = opencode_opts
-
-            -- Hook into the module to force deletion of keys since vim.tbl_deep_extend ignores vim.NIL
-            vim.api.nvim_create_autocmd("User", {
-                pattern = "LazyLoad",
-                callback = function(args)
-                    if args.data == "opencode.nvim" then
-                        local opts = require("opencode.config").opts
-                        opts.prompts.diff = nil
-                        opts.prompts.document = nil
-                    end
-                end,
-            })
-
-            vim.o.autoread = true
-            keymap(nx, "<C-f>", function() require("opencode").select() end)
-            keymap('t', "<C-u>", function() require("opencode").command("session.half.page.up") end)
-            keymap('t', "<C-d>", function() require("opencode").command("session.half.page.down") end)
-        end,
     },
     {
         "ramilito/kubectl.nvim",
@@ -518,6 +476,8 @@ require("lazy").setup({
     },
     {
         "axkirillov/hbac.nvim",
+        event = "VeryLazy",
+        dependencies = { "nvim-telescope/telescope.nvim" },
         cmd = "Hbac",
         keys = {
             { "<leader>b", function() require('telescope').extensions.hbac.buffers() end, desc = "HBAC Buffers" },
@@ -609,7 +569,7 @@ require("lazy").setup({
         opts = { library = { { path = "${3rd}/luv/library", words = { "vim%.uv" } } } },
     },
     {
-        "MeanderingProgrammer/markdown.nvim",
+        "MeanderingProgrammer/render-markdown.nvim",
         dependencies = "nvim-tree/nvim-web-devicons",
         main = "render-markdown",
         opts = {}
@@ -617,9 +577,13 @@ require("lazy").setup({
     {
         "petertriho/nvim-scrollbar",
         lazy = false,
+        keys = {
+            { "<leader>m", "<cmd>MinimapToggle<CR>", desc = "Minimap Toggle" },
+        },
         dependencies = { "lewis6991/gitsigns.nvim" },
         opts = {
             scrollbar = { thumb = { blend = 25 } },
+            minimap = { enabled = true, show = false, preset = "vscode" },
             marks = {
                 GitAdd = { text = "│" },
                 GitChange = { text = "│" }
@@ -632,12 +596,6 @@ require("lazy").setup({
         config = function()
             require('illuminate').configure()
         end
-    },
-    {
-        "Isrothy/neominimap.nvim",
-        keys = {
-            { "<leader>m", "<cmd>Neominimap Toggle<CR>", desc = "Neominimap Toggle" }
-        }
     },
     {
         "LongYinStudio/suda.nvim",
@@ -660,11 +618,30 @@ require("lazy").setup({
 
 -- commands
 local function goTags(param, opts)
-    local file_path = vim.fn.expand("%:p")
-    local struct_name = vim.fn.expand("<cword>")
-    vim.cmd("!" ..
-        string.format("gomodifytags -w -file %s -struct %s -transform keep -%s-tags %s", file_path, struct_name, param,
-            opts.args))
+    local bufnr = vim.api.nvim_get_current_buf()
+    local file_path = vim.api.nvim_buf_get_name(bufnr)
+    if file_path == "" or vim.bo[bufnr].filetype ~= "go" then
+        return vim.notify("Go tags require a named Go buffer", vim.log.levels.WARN)
+    end
+    local source = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n") .. "\n"
+    local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
+    local result = vim.system({
+        "gomodifytags", "-file", file_path, "-struct", vim.fn.expand("<cword>"),
+        "-transform", "keep", "-" .. param .. "-tags", opts.args, "-format", "json", "-modified",
+    }, {
+        text = true,
+        stdin = file_path .. "\n" .. #source .. "\n" .. source,
+    }):wait(10000)
+    if result.code ~= 0 then
+        return vim.notify(result.stderr ~= "" and result.stderr or "gomodifytags failed", vim.log.levels.ERROR)
+    end
+    local ok, edit = pcall(vim.json.decode, result.stdout)
+    if not ok then return vim.notify("Invalid gomodifytags output", vim.log.levels.ERROR) end
+    if not vim.api.nvim_buf_is_valid(bufnr) or vim.api.nvim_buf_get_changedtick(bufnr) ~= changedtick then
+        return vim.notify("Buffer changed; run the Go tags command again", vim.log.levels.WARN)
+    end
+    -- Apply to the buffer so unsaved edits and normal undo are preserved.
+    vim.api.nvim_buf_set_lines(bufnr, edit.start - 1, edit['end'], false, edit.lines)
 end
 command('GoAddTag', function(opts) goTags("add", opts) end, { nargs = 1 })
 command('GoRemoveTag', function(opts) goTags("remove", opts) end, { nargs = 1 })
