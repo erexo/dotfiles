@@ -54,17 +54,9 @@ local nxi = { 'n', 'x', 'i' }
 local nxit = { 'n', 'x', 'i', 't' }
 
 vim.g.mapleader = ' '
-vim.g.clipboard = {
-    name = 'OSC 52',
-    copy = {
-        ['+'] = require('vim.ui.clipboard.osc52').copy('+'),
-        ['*'] = require('vim.ui.clipboard.osc52').copy('*'),
-    },
-    paste = {
-        ['+'] = require('vim.ui.clipboard.osc52').paste('+'),
-        ['*'] = require('vim.ui.clipboard.osc52').paste('*'),
-    },
-}
+if vim.env.SSH_CONNECTION or vim.env.SSH_TTY then
+    vim.g.clipboard = 'osc52'
+end
 
 keymap(nxi, '<C-s>', '<cmd>write<CR>')
 keymap(nxi, '<C-S>', '<cmd>wa<CR>')
@@ -170,12 +162,11 @@ require("lazy").setup({
     {
         "neovim/nvim-lspconfig",
         dependencies = {
-            "williamboman/mason.nvim",
+            { "williamboman/mason.nvim", opts = {} },
             "williamboman/mason-lspconfig.nvim",
             { "j-hui/fidget.nvim", opts = {} }
         },
         config = function()
-            require('mason').setup()
             require('mason-lspconfig').setup({
                 ensure_installed = { 'gopls', 'rust_analyzer', 'marksman' }
             })
@@ -318,23 +309,21 @@ require("lazy").setup({
     },
     {
         "nvim-treesitter/nvim-treesitter",
-        main = "nvim-treesitter.configs",
-        build = function()
-            require("nvim-treesitter.install").update({ with_sync = true })()
-        end,
-        opts = {
-            ensure_installed = {
+        branch = "main",
+        lazy = false,
+        dependencies = { "williamboman/mason.nvim" },
+        build = ":TSUpdate",
+        config = function()
+            local treesitter = require("nvim-treesitter")
+            treesitter.setup({ install_dir = vim.fn.stdpath("data") .. "/site" })
+            treesitter.install({
                 'lua', 'vim',
-                'rust',
                 'go', 'gomod', 'gosum',
                 'c', 'cpp',
-                'c_sharp',
                 'json', 'yaml', 'toml',
                 'markdown', 'markdown_inline'
-            },
-            highlight = { enable = true },
-            diagnostics = { enabled = true },
-        }
+            })
+        end,
     },
     {
         "nvim-treesitter/nvim-treesitter-textobjects",
@@ -479,55 +468,6 @@ require("lazy").setup({
         }
     },
     {
-        "jake-stewart/multicursor.nvim",
-        branch = "1.0",
-        config = function()
-            local mc = require("multicursor-nvim")
-            mc.setup()
-
-            keymap(nx, "<C-Up>", function() mc.lineAddCursor(-1) end)
-            keymap(nx, "<C-Down>", function() mc.lineAddCursor(1) end)
-            keymap(nx, "<A-Up>", function() mc.lineSkipCursor(-1) end)
-            keymap(nx, "<A-Down>", function() mc.lineSkipCursor(1) end)
-
-            keymap(nx, "<C-n>", function() mc.matchAddCursor(1) end)
-            keymap(nx, "<A-n>", function() mc.matchSkipCursor(1) end)
-            keymap(nx, "<A-N>", function() mc.matchSkipCursor(-1) end)
-            keymap(nx, "<C-m>", mc.matchAllAddCursors)
-
-            keymap("n", "<c-leftmouse>", mc.handleMouse)
-            keymap("n", "<c-leftdrag>", mc.handleMouseDrag)
-            keymap("n", "<c-leftrelease>", mc.handleMouseRelease)
-
-            mc.addKeymapLayer(function(layerSet)
-                layerSet(nx, "<Up>", function() mc.lineAddCursor(-1) end)
-                layerSet(nx, "<Down>", function() mc.lineAddCursor(1) end)
-                layerSet(nx, "<Left>", mc.prevCursor)
-                layerSet(nx, "<Right>", mc.nextCursor)
-                layerSet(nx, "n", function() mc.matchAddCursor(1) end)
-                layerSet(nx, "Q", mc.deleteCursor)
-                layerSet(nx, "A", mc.alignCursors)
-                layerSet(nx, "t", function() mc.transposeCursors(1) end)
-                layerSet(nx, "T", function() mc.transposeCursors(-1) end)
-
-                layerSet("n", "<esc>", function()
-                    if not mc.cursorsEnabled() then
-                        mc.enableCursors()
-                    else
-                        mc.clearCursors()
-                    end
-                end)
-            end)
-            local hl = vim.api.nvim_set_hl
-            hl(0, "MultiCursorCursor", { link = "Cursor" })
-            hl(0, "MultiCursorVisual", { link = "Visual" })
-            hl(0, "MultiCursorSign", { link = "SignColumn" })
-            hl(0, "MultiCursorDisabledCursor", { link = "Visual" })
-            hl(0, "MultiCursorDisabledVisual", { link = "Visual" })
-            hl(0, "MultiCursorDisabledSign", { link = "SignColumn" })
-        end
-    },
-    {
         "nickjvandyke/opencode.nvim",
         version = "*",
         config = function()
@@ -569,11 +509,6 @@ require("lazy").setup({
         end,
     },
     {
-        "kdheepak/lazygit.nvim",
-        dependencies = { "nvim-lua/plenary.nvim" },
-        keys = { { "<leader>gs", "<cmd>LazyGit<cr>" } }
-    },
-    {
         "ramilito/kubectl.nvim",
         opts = {},
         keys = {
@@ -611,7 +546,6 @@ require("lazy").setup({
         },
         config = function()
             require("gitsigns").setup()
-            require("scrollbar.handlers.gitsigns").setup()
         end
     },
     {
@@ -682,13 +616,15 @@ require("lazy").setup({
     },
     {
         "petertriho/nvim-scrollbar",
+        lazy = false,
+        dependencies = { "lewis6991/gitsigns.nvim" },
         opts = {
-            handle = { blend = 25 },
+            scrollbar = { thumb = { blend = 25 } },
             marks = {
                 GitAdd = { text = "│" },
                 GitChange = { text = "│" }
             },
-            handlers = { cursor = false }
+            providers = { cursor = true, gitsigns = true }
         }
     },
     {
@@ -703,11 +639,22 @@ require("lazy").setup({
             { "<leader>m", "<cmd>Neominimap Toggle<CR>", desc = "Neominimap Toggle" }
         }
     },
+    {
+        "LongYinStudio/suda.nvim",
+        event = { "BufReadPre", "BufNewFile" },
+        cmd = { "SudaWrite", "SudaRead", "SudaEdit", "SudoWrite", "SudoRead", "SudoEdit" },
+        opts = {}
+    },
     { "windwp/nvim-autopairs",  opts = {} },
     { 'rmagatti/auto-session',  opts = {} },
     { "kylechui/nvim-surround", opts = {} },
-    "lambdalisue/vim-suda",    -- :SudaWrite
-    "vimpostor/vim-tpipeline", -- tmux support
+    "folke/snacks.nvim",
+    {
+        "vimpostor/vim-tpipeline", -- tmux support
+        config = function()
+            vim.g.tpipeline_fillchar = " "
+        end,
+    },
 })
 
 
@@ -728,3 +675,18 @@ vim.api.nvim_create_autocmd("BufWritePre", {
         vim.lsp.buf.format({ name = "gopls", async = false })
     end
 })
+
+local function open_tui(cmd, desc)
+  return {
+    function()
+      Snacks.terminal(cmd, {
+        win = { width = 0.95, height = 0.95, border = "rounded" },
+      })
+    end,
+    desc = desc,
+  }
+end
+vim.keymap.set("n", "<leader>gs", open_tui("lazygit", "LazyGit")[1], { desc = "LazyGit" })
+vim.keymap.set("n", "<leader>gd", open_tui("lazydocker", "LazyDocker")[1], { desc = "LazyDocker" })
+vim.keymap.set("n", "<leader>gj", open_tui("lazyjournal", "LazyJournal")[1], { desc = "LazyJournal" })
+vim.keymap.set("n", "<leader>gp", open_tui("posting", "Posting")[1], { desc = "Posting" })
